@@ -20,6 +20,9 @@ export class PlaylistList implements OnInit {
   public isLoading = signal<boolean>(true);
   public playlists = signal<SimplifiedPlaylist[]>([]);
   public currentN = 3;
+  private step = 3;
+  public hasMore = signal<boolean>(false);
+  public isLoadingMore = signal<boolean>(false);
 
    async ngOnInit() {
      const inputN = this.n();
@@ -34,9 +37,23 @@ export class PlaylistList implements OnInit {
         this.currentN = routeN;
      }
 
+     this.step = this.currentN;
      this.isLoading.set(true);
-     this.playlists.set(await this.playlistService.getNFirstPlaylists(this.currentN));
+     await this.fetchPlaylists();
      this.isLoading.set(false);
+   }
 
+   private async fetchPlaylists() {
+     const result = await this.playlistService.getNFirstPlaylists(this.currentN);
+     this.playlists.set(result);
+     this.hasMore.set(result.length >= this.currentN);
+   }
+
+   /** Affiche `step` playlists supplémentaires. */
+   async loadMore() {
+     this.isLoadingMore.set(true);
+     this.currentN += this.step;
+     await this.fetchPlaylists();
+     this.isLoadingMore.set(false);
    }
 }
