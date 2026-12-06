@@ -2,6 +2,7 @@ import {inject, Injectable, signal} from '@angular/core';
 import { Auth } from '../auth/auth';
 import { Page, Playlist, PlaylistedTrack, Track, Tracks } from '@spotify/web-api-ts-sdk';
 import { PlaylistServices } from '../playlist-services/playlistServices';
+import { mapWithConcurrency, withRetry } from '../../utils/rate-limit';
 
 @Injectable({
   providedIn: 'root',
@@ -54,26 +55,44 @@ export class TrackServices {
    * @return {Promise<Set<Track>>} a promise that resolves to the tracks of the playlist.
    */
   public async getTracksFromPlaylist(playlistId: string): Promise<Set<Track>> {
-    let allTracks: Set<Track> = new Set();
-    const limit = 50 as const;
-    let offset = 0;
-    let page: Page<PlaylistedTrack<Track>>;
-    let invalid = 0
-    do {
-      page = await this.auth.SDK.playlists.getPlaylistItems(playlistId, undefined, undefined, limit, offset);
+    const limit = 50 as const; // Spotify's maximum for playlist items
+    const tracksById = new Map<string, Track>();
+    let invalid = 0;
+    let loaded = 0;
+
+    const addPage = (page: Page<PlaylistedTrack<Track>>) => {
       page.items.forEach((item) => {
         if (!item.track) {
-          console.error("Track not found for playlist", item);
           invalid++;
-        } else {
-          allTracks.add(item.track)
+        } else if (!tracksById.has(item.track.id)) {
+          tracksById.set(item.track.id, item.track);
         }
-      })
-      offset += page.items.length;
-      this.status.set(offset);
-    } while (page.next);
-    console.error(`Found ${invalid} invalid tracks in playlist ${playlistId}`);
+      });
+      loaded += page.items.length;
+      this.status.set(loaded);
+    };
+
+    // First page tells us the total, the remaining pages are fetched with limited concurrency.
+    const first = await withRetry(() =>
+      this.auth.SDK.playlists.getPlaylistItems(playlistId, undefined, undefined, limit, 0),
+    );
+    addPage(first);
+
+    const offsets: number[] = [];
+    for (let offset = limit; offset < first.total; offset += limit) {
+      offsets.push(offset);
+    }
+    await mapWithConcurrency(offsets, async (offset) => {
+      const page = await withRetry(() =>
+        this.auth.SDK.playlists.getPlaylistItems(playlistId, undefined, undefined, limit, offset),
+      );
+      addPage(page);
+    });
+
+    if (invalid > 0) {
+      console.error(`Found ${invalid} invalid tracks in playlist ${playlistId}`);
+    }
     this.status.set(0);
-    return allTracks;
+    return new Set(tracksById.values());
   }
 }
