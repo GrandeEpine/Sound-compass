@@ -35,42 +35,46 @@ export class GenreServices {
   public async getGenresFromPlaylist(playlistId: string){
     const tracks = await this.trackService.getTracksFromPlaylist(playlistId);
     const genres = new Map<string, Genre>();
-    const artistCache = new Map<string, Artist>();
+
+    // 1. Collect every distinct artist id, then fetch them in batches of 50.
+    const artistIds: string[] = [];
+    for (const track of tracks) {
+      for (const simplifiedArtist of track.artists ?? []) {
+        if (simplifiedArtist.id) {
+          artistIds.push(simplifiedArtist.id);
+        }
+      }
+    }
     this.status.set("Collecting genres.");
+    const artists = await this.artistServices.getArtistsByIds(artistIds, (done, total) =>
+      this.status.set(`Collecting artists: ${done}/${total}`),
+    );
+
+    // 2. Build the genres without any further network call.
     for (const track of tracks) {
       if (!track.artists || track.artists.length === 0) {
         console.error(`Track ${track.name} has no artists associated with it.`);
         continue;
       }
       for (const simplifiedArtist of track.artists) {
-        const artistId = simplifiedArtist.id;
-        if (!artistId) {
-          console.error(`Artist ID is undefined for artist ${simplifiedArtist.name} in track ${track.name}`);
+        const artist = simplifiedArtist.id ? artists.get(simplifiedArtist.id) : undefined;
+        if (!artist) {
+          console.error(`Artist ${simplifiedArtist.name} could not be loaded for track ${track.name}`);
           continue;
         }
-        let artist = artistCache.get(artistId);
-        if (!artist) {
-          artist = await this.artistServices.getArtistById(artistId);
-          artistCache.set(artistId, artist);
-        }
-        const genreNames = this.genresOfArtist(artist);
-        for (const genreName of genreNames) {
+        for (const genreName of this.genresOfArtist(artist)) {
           const key = genreName.toLowerCase();
-
           let genre = genres.get(key);
           if (!genre) {
             genre = new Genre(genreName, new Set<Track>(), new Set<Artist>());
             genres.set(key, genre);
           }
-
           genre.addArtist(artist);
           genre.addTrack(track);
         }
       }
-      this.status.set("Collecting genres: " + genres.size);
-
     }
-    this.status.set("")
+    this.status.set("");
     return genres;
   }
 }

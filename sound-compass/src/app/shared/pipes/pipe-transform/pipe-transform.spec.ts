@@ -1,22 +1,19 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { DecodeHtmlPipe } from './pipe-transform';
 
-import { PipeTransform } from './pipe-transform';
-
-describe('PipeTransform', () => {
-  let component: PipeTransform;
-  let fixture: ComponentFixture<PipeTransform>;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [PipeTransform],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(PipeTransform);
-    component = fixture.componentInstance;
-    await fixture.whenStable();
-  });
+describe('DecodeHtmlPipe', () => {
+  const pipe = new DecodeHtmlPipe();
 
   it('should create', () => {
-    expect(component).toBeTruthy();
+    expect(pipe).toBeTruthy();
+  });
+
+  it('should decode HTML entities', () => {
+    expect(pipe.transform('Rock &amp; Roll &quot;live&quot;')).toBe('Rock & Roll "live"');
+  });
+
+  it('should return an empty string for null, undefined or empty values', () => {
+    expect(pipe.transform(null)).toBe('');
+    expect(pipe.transform(undefined)).toBe('');
+    expect(pipe.transform('')).toBe('');
   });
 });
